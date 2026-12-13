@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="카프라 아틀리에 아이콘">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff8eb" />
+      <stop offset="100%" stop-color="#f3dfc0" />
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.95" />
+      <stop offset="60%" stop-color="#f59e0b" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" stroke="#d97706" stroke-width="4" />
+  <circle cx="64" cy="68" r="46" fill="url(#glowGrad)" />
+
+  <!-- 교차 적층 카프라 원목 블록 -->
+  <g stroke="#78350f" stroke-width="2" stroke-linejoin="round">
+    <!-- 1층 받침 -->
+    <rect x="22" y="92" width="84" height="13" rx="3" fill="#c68f52" />
+    <!-- 2층 좌우 기둥 -->
+    <rect x="28" y="64" width="14" height="28" rx="2.5" fill="#dcba88" />
+    <rect x="86" y="64" width="14" height="28" rx="2.5" fill="#dcba88" />
+    <!-- 3층 가로보 -->
+    <rect x="20" y="52" width="88" height="13" rx="3" fill="#e8cca3" />
+    <!-- 4층 중단 교차 -->
+    <rect x="30" y="40" width="68" height="12" rx="3" fill="#d4a66a" />
+    <!-- 5층 지붕 -->
+    <rect x="40" y="28" width="48" height="12" rx="3" fill="#e8cca3" />
+    <!-- 꼭대기 첨탑 -->
+    <rect x="58" y="15" width="12" height="14" rx="2.5" fill="#f59e0b" />
+  </g>
+
+  <!-- 중앙 무드등 불빛 코어 -->
+  <circle cx="64" cy="78" r="10" fill="#fef08a" stroke="#f59e0b" stroke-width="2.5" />
+</svg>
