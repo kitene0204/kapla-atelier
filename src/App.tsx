@@ -9,8 +9,15 @@ import { MoodLampPanel } from './components/MoodLampPanel';
 import { DeskPropPanel } from './components/DeskPropPanel';
 import { LayerInspectBar } from './components/LayerInspectBar';
 import { PresetModal } from './components/PresetModal';
-import { SaveLoadModal } from './components/SaveLoadModal';
+import { ClassLoginModal } from './components/ClassLoginModal';
+import { GalleryModal } from './components/GalleryModal';
 import { HelpModal } from './components/HelpModal';
+import {
+  countClassCreations,
+  getUrlClassCode,
+  isSupabaseConfigured,
+  saveStudentDraft,
+} from './utils/supabaseClient';
 import type {
   BlockPose,
   CameraView,
@@ -19,6 +26,7 @@ import type {
   MoodLampConfig,
   PresetInfo,
   SerializedBlock,
+  StudentProfile,
   ThemeMode,
   ToolMode,
   UnitMode,
@@ -89,8 +97,11 @@ export function App() {
   const [layerInspectValue, setLayerInspectValue] = useState(1);
 
   const [presetModalOpen, setPresetModalOpen] = useState(false);
-  const [saveLoadModalOpen, setSaveLoadModalOpen] = useState(false);
+  const [classLoginOpen, setClassLoginOpen] = useState(false);
+  const [galleryModalOpen, setGalleryModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
+  const [classGalleryCount, setClassGalleryCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
   const yawStep = YAW_STEPS[yawStepIdx];
@@ -397,20 +408,66 @@ export function App() {
     [applyPresetAssistProps, showToast],
   );
 
-  const handleLoadBlocks = useCallback(
-    (blocks: SerializedBlock[]) => {
+  const handleLoadRemoteBuild = useCallback(
+    (
+      blocks: SerializedBlock[],
+      nextLamp?: MoodLampConfig,
+      nextProp?: DeskPropConfig,
+    ) => {
       setLayerInspectActive(false);
       setPhysicsEnabled(true);
       engineRef.current?.setPhysicsEnabled(true);
       engineRef.current?.loadBlocks(blocks);
-      showToast(`저장된 작품(${blocks.length}개 블록)을 불러왔습니다.`);
+
+      if (nextLamp) {
+        setMoodLampConfig(nextLamp);
+        engineRef.current?.setMoodLampConfig(nextLamp);
+      }
+      if (nextProp) {
+        setDeskPropConfig(nextProp);
+        engineRef.current?.setDeskPropConfig(nextProp);
+      }
+      showToast(`작품(${blocks.length}개 블록)을 불러왔습니다.`);
     },
     [showToast],
   );
 
-  const handleExportCurrent = useCallback((): SerializedBlock[] => {
-    return engineRef.current?.exportBlocks() ?? [];
-  }, []);
+  const handleStartCustomBlueprint = useCallback(
+    (title: string, blocks: SerializedBlock[]) => {
+      setLayerInspectActive(false);
+      setToolMode('build');
+      engineRef.current?.setToolMode('build');
+      setPhysicsEnabled(true);
+      engineRef.current?.setPhysicsEnabled(true);
+      engineRef.current?.startCustomBlueprint(title, blocks);
+      showToast(`"${title}" 따라 쌓기를 시작합니다! 파란 청사진을 클릭하세요.`);
+    },
+    [showToast],
+  );
+
+  // 우리반 전시실 작품 개수 초기 조회
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    const code = studentProfile?.classCode ?? getUrlClassCode() ?? 'kapla1';
+    void countClassCreations(code).then((cnt) => setClassGalleryCount(cnt));
+  }, [studentProfile?.classCode]);
+
+  // 우리반 로그인 상태에서 블록 변경 시 3초 디바운스 클라우드 자동 저장
+  useEffect(() => {
+    if (!ready || !studentProfile || stats.blockCount === 0) return;
+    const timer = window.setTimeout(() => {
+      const blocks = engineRef.current?.exportBlocks() ?? [];
+      if (blocks.length > 0) {
+        void saveStudentDraft(
+          studentProfile.studentId,
+          blocks,
+          moodLampConfig,
+          deskPropConfig,
+        );
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [deskPropConfig, moodLampConfig, ready, stats.blockCount, studentProfile]);
 
   const handleCaptureSketch = useCallback(() => {
     if (!engineRef.current) return;
@@ -434,7 +491,8 @@ export function App() {
 
       if (e.key === 'Escape') {
         setPresetModalOpen(false);
-        setSaveLoadModalOpen(false);
+        setClassLoginOpen(false);
+        setGalleryModalOpen(false);
         setHelpModalOpen(false);
         setMoodLampOpen(false);
         setDeskPropOpen(false);
@@ -522,6 +580,8 @@ export function App() {
         moodLampEnabled={moodLampConfig.enabled}
         deskPropEnabled={deskPropConfig.type !== 'none'}
         muted={muted}
+        studentProfile={studentProfile}
+        classGalleryCount={classGalleryCount}
         onToggleUnitMode={() =>
           setUnitMode((u) => (u === 'cm' ? 'mm' : 'cm'))
         }
@@ -532,7 +592,8 @@ export function App() {
         onToggleMute={handleToggleMute}
         onSelectCamera={handleSelectCamera}
         onOpenPresets={() => setPresetModalOpen(true)}
-        onOpenSaveLoad={() => setSaveLoadModalOpen(true)}
+        onOpenClassLogin={() => setClassLoginOpen(true)}
+        onOpenGallery={() => setGalleryModalOpen(true)}
         onOpenHelp={() => setHelpModalOpen(true)}
       />
 
@@ -620,12 +681,38 @@ export function App() {
         onStartFreeBuild={handleStartFreeBuild}
       />
 
-      <SaveLoadModal
-        open={saveLoadModalOpen}
+      <ClassLoginModal
+        open={classLoginOpen}
         theme={theme}
-        onClose={() => setSaveLoadModalOpen(false)}
-        onExportCurrent={handleExportCurrent}
-        onLoadBlocks={handleLoadBlocks}
+        studentProfile={studentProfile}
+        currentBlocks={
+          classLoginOpen ? (engineRef.current?.exportBlocks() ?? []) : []
+        }
+        moodLampConfig={moodLampConfig}
+        deskPropConfig={deskPropConfig}
+        onClose={() => setClassLoginOpen(false)}
+        onSetStudentProfile={setStudentProfile}
+        onLoadRemoteBuild={handleLoadRemoteBuild}
+      />
+
+      <GalleryModal
+        open={galleryModalOpen}
+        theme={theme}
+        studentProfile={studentProfile}
+        currentBlocks={
+          galleryModalOpen ? (engineRef.current?.exportBlocks() ?? []) : []
+        }
+        dimensionsText={`${stats.dimensionsCm.width.toFixed(1)}×${stats.dimensionsCm.depth.toFixed(1)}×${stats.dimensionsCm.height.toFixed(1)}cm`}
+        moodLampConfig={moodLampConfig}
+        deskPropConfig={deskPropConfig}
+        onCaptureThumbnail={() =>
+          engineRef.current?.captureSquareThumbnail(360) ?? ''
+        }
+        onClose={() => setGalleryModalOpen(false)}
+        onOpenClassLogin={() => setClassLoginOpen(true)}
+        onLoadBuild={handleLoadRemoteBuild}
+        onStartCustomBlueprint={handleStartCustomBlueprint}
+        onUpdateClassCount={setClassGalleryCount}
       />
 
       <HelpModal

@@ -1050,6 +1050,13 @@ export class KaplaEngine {
    * 프리셋 작품을 1층부터 반투명 청사진 가이드로 따라 쌓는 모드를 시작합니다.
    */
   public startBlueprint(preset: PresetInfo): void {
+    this.startCustomBlueprint(preset.title, preset.blocks);
+  }
+
+  /**
+   * 임의의 블록 배열(전시실 친구 작품 또는 내 저장 작품 포함)을 청사진 가이드로 따라 쌓습니다.
+   */
+  public startCustomBlueprint(title: string, blocks: SerializedBlock[]): void {
     if (!this.initialized) return;
 
     this.cancelBlueprint();
@@ -1060,7 +1067,7 @@ export class KaplaEngine {
     this.layerInspectMax = null;
 
     // Y 높이 기준으로 층 그룹핑 (0.16 unit 이내면 같은 층)
-    const sorted = [...preset.blocks].sort((a, b) => a.y - b.y);
+    const sorted = [...blocks].sort((a, b) => a.y - b.y);
     const layers: BlueprintSlot[][] = [];
     let currentY = -Infinity;
 
@@ -1073,7 +1080,7 @@ export class KaplaEngine {
     }
 
     this.blueprintSession = {
-      title: preset.title,
+      title,
       layers,
       currentLayerIdx: 0,
       completed: layers.length === 0,
@@ -1493,6 +1500,29 @@ export class KaplaEngine {
     );
 
     return out.toDataURL('image/png');
+  }
+
+  /**
+   * 전시실·보관함 카드용 1:1 정사각형 썸네일(JPEG Data URL)을 생성합니다.
+   */
+  public captureSquareThumbnail(size = 360): string {
+    if (!this.initialized) return '';
+    try {
+      this.renderer.render(this.scene, this.camera);
+      const glCanvas = this.renderer.domElement;
+      const tmp = document.createElement('canvas');
+      tmp.width = size;
+      tmp.height = size;
+      const ctx = tmp.getContext('2d');
+      if (!ctx) return '';
+      const srcMin = Math.min(glCanvas.width, glCanvas.height);
+      const sx = (glCanvas.width - srcMin) / 2;
+      const sy = (glCanvas.height - srcMin) / 2;
+      ctx.drawImage(glCanvas, sx, sy, srcMin, srcMin, 0, 0, size, size);
+      return tmp.toDataURL('image/jpeg', 0.78);
+    } catch {
+      return '';
+    }
   }
 
   // ==================== 외부 UI 제어 메서드 ====================

@@ -171,3 +171,42 @@ export interface SaveSlot {
   blockCount: number;
   blocks: SerializedBlock[];
 }
+
+/** 우리반 클라우드 로그인 학생 정보 */
+export interface StudentProfile {
+  studentId: string;
+  classCode: string;
+  studentNumber: number;
+  studentName: string;
+}
+
+/** 내 기기 보관함 저장 작품 구조 */
+export interface LocalSavedCreation {
+  id: string;
+  title: string;
+  thumbnail: string;
+  blockCount: number;
+  dimensionsText: string;
+  blocks: SerializedBlock[];
+  moodLamp?: MoodLampConfig;
+  deskProp?: DeskPropConfig;
+  createdAt: string;
+}
+
+/** 우리반 클라우드 공동 전시실 작품 구조 */
+export interface ClassGalleryItem {
+  id: string;
+  classCode: string;
+  studentId: string | null;
+  studentNumber: number;
+  studentName: string;
+  title: string;
+  thumbnail: string;
+  blockCount: number;
+  dimensionsText: string;
+  blocks: SerializedBlock[];
+  moodLamp?: MoodLampConfig;
+  deskProp?: DeskPropConfig;
+  likes: number;
+  createdAt: string;
+}

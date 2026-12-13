@@ -2,17 +2,18 @@ import React from 'react';
 import {
   Activity,
   BookOpen,
-  Bookmark,
   Box,
   Camera,
   Download,
   HelpCircle,
+  Image as ImageIcon,
   Layers,
   Lightbulb,
   Moon,
   Pencil,
   Ruler,
   Sun,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import type {
   CameraView,
   EngineStats,
   StabilityStatus,
+  StudentProfile,
   ThemeMode,
   UnitMode,
 } from '../types/kapla';
@@ -31,6 +33,8 @@ interface TopHudProps {
   moodLampEnabled: boolean;
   deskPropEnabled: boolean;
   muted: boolean;
+  studentProfile: StudentProfile | null;
+  classGalleryCount: number;
   onToggleUnitMode: () => void;
   onToggleMoodLampPanel: () => void;
   onToggleDeskPropPanel: () => void;
@@ -39,7 +43,8 @@ interface TopHudProps {
   onToggleMute: () => void;
   onSelectCamera: (view: CameraView) => void;
   onOpenPresets: () => void;
-  onOpenSaveLoad: () => void;
+  onOpenClassLogin: () => void;
+  onOpenGallery: () => void;
   onOpenHelp: () => void;
 }
 
@@ -84,6 +89,8 @@ export const TopHud: React.FC<TopHudProps> = ({
   moodLampEnabled,
   deskPropEnabled,
   muted,
+  studentProfile,
+  classGalleryCount,
   onToggleUnitMode,
   onToggleMoodLampPanel,
   onToggleDeskPropPanel,
@@ -92,7 +99,8 @@ export const TopHud: React.FC<TopHudProps> = ({
   onToggleMute,
   onSelectCamera,
   onOpenPresets,
-  onOpenSaveLoad,
+  onOpenClassLogin,
+  onOpenGallery,
   onOpenHelp,
 }) => {
   const isDark = theme === 'dark' || moodLampEnabled;
@@ -237,11 +245,39 @@ export const TopHud: React.FC<TopHudProps> = ({
 
           <button
             type="button"
-            onClick={onOpenSaveLoad}
-            className={`flex items-center gap-1 rounded-xl border border-transparent px-2 py-1.5 text-xs font-medium transition ${btnClass}`}
+            data-testid="class-login-btn"
+            onClick={onOpenClassLogin}
+            title="우리반 클라우드 로그인 및 작품 자동 저장"
+            className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              studentProfile
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : isDark
+                  ? 'bg-zinc-800 text-indigo-300 hover:bg-zinc-700'
+                  : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+            }`}
           >
-            <Bookmark className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">저장/열기</span>
+            <Users className="h-3.5 w-3.5" />
+            <span>
+              {studentProfile
+                ? `${studentProfile.studentNumber}번 ${studentProfile.studentName}`
+                : '우리반'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="gallery-menu-btn"
+            onClick={onOpenGallery}
+            title="우리반 공동 전시실 & 내 기기 보관함"
+            className={`flex items-center gap-1 rounded-xl border border-transparent px-2.5 py-1.5 text-xs font-semibold transition ${btnClass}`}
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-amber-600" />
+            <span>전시실</span>
+            {classGalleryCount > 0 && (
+              <span className="rounded-full bg-indigo-500/20 px-1.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                {classGalleryCount}
+              </span>
+            )}
           </button>
         </div>
 

@@ -15,9 +15,16 @@
 - **자유 건축물 창작 스튜디오 & 교실 우수작 25종 도감**:
   - **자동 회전(`0°/5°/10°/15°`)** 및 **바로 위 연속 쌓기(`+1층`, `B` 키)**로 파도 곡선·초고층 스파이럴 타워 제작
   - S자 지그재그 전망대, 파도 곡선 조형물, 트러스 버팀대 전망대, 기둥 위 항아리 아치 돔, 기울어진 곡선 타워 무드등 등 25종 프리셋
+- **우리반 클라우드 저장 & 공동 전시실 (Supabase)**:
+  - `🏫 우리반` 로그인(반 코드 + 출석 번호 + 이름 + SHA-256 암호화 PIN)으로 작업 자동 저장 및 이어서 하기
+  - `🖼️ 전시실`에서 내 기기 보관함 및 우리반 친구 작품 구경·좋아요·불러오기·**따라 쌓기**
 - **스케치 및 교재 커리큘럼**:
   - 교재 표준 3면(`눕히기 1` / `가로 세우기 2` / `세로 세우기 3`), 경사 기울기(`T/G`), `층별 보기` 단면 슬라이더
   - 1층부터 청사진에 자석처럼 맞춰 쌓는 **따라 쌓기 모드** & 실측 치수 포함 **PNG 스케치 도면 저장**
+
+## Supabase(`edu_lab`) 전시실 설정 방법
+1. Supabase 대시보드 > **SQL Editor**에서 [`supabase/migrations/001_create_kapla_gallery_tables.sql`](./supabase/migrations/001_create_kapla_gallery_tables.sql)을 붙여넣고 실행합니다.
+2. Vercel 대시보드 > **Settings > Environment Variables**에 `.env.example`을 참고하여 `VITE_SUPABASE_URL`과 `VITE_SUPABASE_ANON_KEY`를 추가한 뒤 재배포합니다.
 
 ## 로컬 실행 방법
 ```powershell
