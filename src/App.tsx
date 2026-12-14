@@ -25,6 +25,7 @@ import type {
   EngineStats,
   MoodLampConfig,
   PresetInfo,
+  SelectionInfo,
   SerializedBlock,
   StudentProfile,
   ThemeMode,
@@ -44,6 +45,8 @@ const INITIAL_STATS: EngineStats = {
   avgSpeed: 0,
   centerOfMass: null,
   canUndo: false,
+  canRedo: false,
+  revision: 0,
   blueprint: null,
 };
 
@@ -58,6 +61,11 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [stats, setStats] = useState<EngineStats>(INITIAL_STATS);
+  const [selection, setSelection] = useState<SelectionInfo>({
+    count: 0,
+    grouped: false,
+    mode: 'transform',
+  });
 
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [unitMode, setUnitMode] = useState<UnitMode>('cm');
@@ -129,6 +137,7 @@ export function App() {
       initialPreset.blocks,
     );
     engineRef.current = engine;
+    engine.setEditListeners(setSelection, setToast);
 
     engine
       .init()
@@ -218,6 +227,7 @@ export function App() {
   const handleSelectColor = useCallback((id: string) => {
     setColorId(id);
     engineRef.current?.setColorId(id);
+    engineRef.current?.edit?.recolor(id);
   }, []);
 
   const handleToggleSnap = useCallback(() => {
@@ -302,6 +312,13 @@ export function App() {
     engineRef.current?.setLayerInspect(null);
     engineRef.current?.undo();
     showToast('직전 상태로 되돌렸습니다.');
+  }, [showToast]);
+
+  const handleRedo = useCallback(() => {
+    setLayerInspectActive(false);
+    engineRef.current?.setLayerInspect(null);
+    engineRef.current?.redo();
+    showToast('되돌린 작업을 다시 실행했습니다.');
   }, [showToast]);
 
   const handleEarthquake = useCallback(() => {
@@ -467,7 +484,7 @@ export function App() {
       }
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [deskPropConfig, moodLampConfig, ready, stats.blockCount, studentProfile]);
+  }, [deskPropConfig, moodLampConfig, ready, stats.blockCount, stats.revision, studentProfile]);
 
   const handleCaptureSketch = useCallback(() => {
     if (!engineRef.current) return;
@@ -489,6 +506,12 @@ export function App() {
         return;
       }
 
+      const modalOpen = presetModalOpen || classLoginOpen || galleryModalOpen || helpModalOpen;
+      if (!modalOpen && engineRef.current?.handleEditKey(e)) {
+        e.preventDefault();
+        return;
+      }
+
       if (e.key === 'Escape') {
         setPresetModalOpen(false);
         setClassLoginOpen(false);
@@ -499,9 +522,16 @@ export function App() {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (modalOpen) return;
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.code === 'KeyZ' && !e.shiftKey) handleUndo();
+        else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) handleRedo();
+        else if (e.code === 'KeyA') {
+          handleSelectTool('select');
+          engineRef.current?.edit?.selectAll();
+        } else return;
         e.preventDefault();
-        handleUndo();
         return;
       }
 
@@ -511,20 +541,42 @@ export function App() {
         return;
       }
 
+      // 선택한 블록이 있으면 회전 키는 그 블록을 돌립니다
+      const edit = engineRef.current?.edit;
+      const turn = (axis: 'x' | 'y' | 'z', deg: number) => {
+        if (!edit?.hasSelection()) return false;
+        edit.rotate(axis, deg);
+        return true;
+      };
+
+      // 한글 입력 상태에서도 동작하도록 자판 위치(code)로 판별합니다
       if (e.key === '1') handleSelectPose('flat');
       else if (e.key === '2') handleSelectPose('edge');
       else if (e.key === '3') handleSelectPose('upright');
-      else if (e.key.toLowerCase() === 'q') handleRotateYaw(-yawStep);
-      else if (e.key.toLowerCase() === 'e') handleRotateYaw(yawStep);
-      else if (e.key.toLowerCase() === 'r') handleRotateYaw(90);
-      else if (e.key.toLowerCase() === 't') handleChangePitch(pitchDeg - 15);
-      else if (e.key.toLowerCase() === 'g') handleChangePitch(pitchDeg + 15);
-      else if (e.key.toLowerCase() === 'b') handleStackAbove();
+      else if (e.code === 'KeyV') handleSelectTool(toolMode === 'select' ? 'build' : 'select');
+      else if (e.code === 'KeyQ') {
+        if (!turn('y', yawStep)) handleRotateYaw(-yawStep);
+      } else if (e.code === 'KeyE') {
+        if (!turn('y', -yawStep)) handleRotateYaw(yawStep);
+      } else if (e.code === 'KeyR') {
+        if (!turn('y', 90)) handleRotateYaw(90);
+      } else if (e.code === 'KeyT') {
+        if (!turn('x', -15)) handleChangePitch(pitchDeg - 15);
+      } else if (e.code === 'KeyG') {
+        if (!turn('x', 15)) handleChangePitch(pitchDeg + 15);
+      } else if (e.code === 'KeyB') handleStackAbove();
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    classLoginOpen,
+    galleryModalOpen,
+    helpModalOpen,
+    presetModalOpen,
+    toolMode,
+    handleRedo,
+    handleSelectTool,
     handleChangePitch,
     handleRotateYaw,
     handleSelectPose,
@@ -649,6 +701,10 @@ export function App() {
         showCenterOfMass={showCenterOfMass}
         layerInspectActive={layerInspectActive}
         canUndo={stats.canUndo}
+        canRedo={stats.canRedo}
+        onRedo={handleRedo}
+        selection={selection}
+        onEdit={(command) => engineRef.current?.edit?.[command]()}
         blockCount={stats.blockCount}
         onSelectTool={handleSelectTool}
         onSelectPose={handleSelectPose}
@@ -667,7 +723,7 @@ export function App() {
       />
 
       {toast && (
-        <div className="pointer-events-none fixed bottom-28 left-1/2 z-30 -translate-x-1/2 rounded-full border border-amber-500/30 bg-stone-900/90 px-4 py-1.5 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md">
+        <div className={`pointer-events-none fixed ${toolMode === 'select' || selection.count > 0 ? 'bottom-44' : 'bottom-28'} left-1/2 z-30 -translate-x-1/2 rounded-full border border-amber-500/30 bg-stone-900/90 px-4 py-1.5 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md`}>
           {toast}
         </div>
       )}

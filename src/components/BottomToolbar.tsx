@@ -9,6 +9,8 @@ import {
   Layers,
   Magnet,
   Minus,
+  MousePointer2,
+  Redo2,
   Pause,
   Play,
   Plus,
@@ -19,7 +21,8 @@ import {
   Undo2,
   Waves,
 } from 'lucide-react';
-import type { BlockPose, ThemeMode, ToolMode } from '../types/kapla';
+import type { BlockPose, SelectionInfo, ThemeMode, ToolMode } from '../types/kapla';
+import { SelectionBar, type EditCommand } from './SelectionBar';
 
 interface BottomToolbarProps {
   theme: ThemeMode;
@@ -35,6 +38,10 @@ interface BottomToolbarProps {
   showCenterOfMass: boolean;
   layerInspectActive: boolean;
   canUndo: boolean;
+  canRedo: boolean;
+  onRedo: () => void;
+  selection: SelectionInfo;
+  onEdit: (command: EditCommand) => void;
   blockCount: number;
   onSelectTool: (mode: ToolMode) => void;
   onSelectPose: (pose: BlockPose) => void;
@@ -70,6 +77,10 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   showCenterOfMass,
   layerInspectActive,
   canUndo,
+  canRedo,
+  onRedo,
+  selection,
+  onEdit,
   blockCount,
   onSelectTool,
   onSelectPose,
@@ -104,6 +115,12 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
       desc: '표면 또는 청사진 위에 블록 놓기',
     },
     {
+      id: 'select',
+      label: '선택·이동',
+      icon: <MousePointer2 className="h-4 w-4" />,
+      desc: '팅커캐드처럼 선택·드래그 이동·회전 (V)',
+    },
+    {
       id: 'push',
       label: '톡 밀기',
       icon: <Hand className="h-4 w-4" />,
@@ -132,8 +149,17 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
 
   return (
     <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-20 flex flex-col items-center gap-2">
+      {(toolMode === 'select' || selection.count > 0) && (
+        <SelectionBar
+          panelClass={panelClass}
+          subBtnClass={subBtnClass}
+          selection={selection}
+          onEdit={onEdit}
+        />
+      )}
+
       {/* '쌓기' 모드일 때 자세 · 수평 회전 · 경사각 · 스냅 컨트롤 */}
-      {toolMode === 'build' && (
+      {toolMode === 'build' && selection.count === 0 && (
         <div
           className={`pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-md ${panelClass}`}
         >
@@ -367,6 +393,17 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           >
             <Undo2 className="h-3.5 w-3.5" />
             되돌리기
+          </button>
+
+          <button
+            type="button"
+            onClick={onRedo}
+            disabled={!canRedo}
+            title="되돌린 작업 다시 실행 (Ctrl+Y)"
+            aria-label="다시 실행"
+            className={`flex items-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${subBtnClass}`}
+          >
+            <Redo2 className="h-3.5 w-3.5" />
           </button>
 
           <button

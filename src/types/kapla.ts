@@ -7,7 +7,14 @@
 export type BlockPose = 'flat' | 'edge' | 'upright';
 
 /** 사용자가 선택할 수 있는 4가지 작업 도구 */
-export type ToolMode = 'build' | 'push' | 'remove' | 'marble';
+export type ToolMode = 'build' | 'select' | 'push' | 'remove' | 'marble';
+
+/** 편집 선택 상태 (도구 막대 표시용) */
+export interface SelectionInfo {
+  count: number;
+  grouped: boolean;
+  mode: 'transform' | 'align' | 'mirror';
+}
 
 /** 현재 구조물의 물리적 안정 상태 */
 export type StabilityStatus = 'stable' | 'tilting' | 'collapsing' | 'paused';
@@ -114,6 +121,8 @@ export interface SerializedBlock {
   qz: number;
   qw: number;
   colorId: string;
+  /** 그룹으로 묶인 블록끼리 같은 값 */
+  groupId?: string;
 }
 
 /** 청사진 따라 쌓기 모드 진행률 */
@@ -145,6 +154,9 @@ export interface EngineStats {
   avgSpeed: number;
   centerOfMass: { x: number; y: number; z: number } | null;
   canUndo: boolean;
+  canRedo: boolean;
+  /** 블록을 옮기거나 고칠 때마다 1씩 증가 (자동 저장용) */
+  revision: number;
   blueprint: BlueprintProgress | null;
 }
 

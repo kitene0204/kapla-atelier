@@ -340,11 +340,12 @@ export const TopHud: React.FC<TopHudProps> = ({
           <button
             type="button"
             onClick={onOpenHelp}
-            aria-label="조작법 및 균형 팁"
-            title="조작법 및 균형 팁"
-            className={`rounded-xl p-1.5 transition ${btnClass}`}
+            aria-label="조작방법"
+            title="조작방법 (마우스·단축키 안내)"
+            className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-bold transition ${btnClass}`}
           >
-            <HelpCircle className="h-4 w-4" />
+            <HelpCircle className="h-4 w-4 text-sky-600" />
+            조작방법
           </button>
         </div>
       </div>

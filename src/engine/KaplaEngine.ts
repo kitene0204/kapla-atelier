@@ -9,6 +9,7 @@ import type {
   EngineStats,
   MoodLampConfig,
   PresetInfo,
+  SelectionInfo,
   SerializedBlock,
   StabilityStatus,
   ThemeMode,
@@ -44,6 +45,7 @@ import { createWorkbenchTexture, getBlockMaterial } from './woodTexture';
 import { getBlockQuaternion, getRotatedHalfHeight } from './presets';
 import { woodSound } from './sound';
 import { computeMagnetSnap, findMagnetBase } from './magnetSnap';
+import { EditController } from './editController';
 
 /** 🧲 자석 안내선에 쓰는 선분 최대 개수 (윗면 테두리 4개 + 기준선 2개) */
 const MAGNET_GUIDE_MAX_SEGMENTS = 6;
@@ -64,6 +66,7 @@ interface KaplaBlockEntity {
   id: string;
   colorId: string;
   variationSeed: number;
+  groupId?: string;
   mesh: THREE.Mesh;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
@@ -181,6 +184,13 @@ export class KaplaEngine {
 
   // 실행 취소(Undo) 스냅샷 스택
   private undoStack: SerializedBlock[][] = [];
+  private redoStack: SerializedBlock[][] = [];
+  private revision = 0;
+
+  // 팅커캐드식 편집 조작
+  private editor!: EditController;
+  private onSelectionChange: ((info: SelectionInfo) => void) | null = null;
+  private onNotice: ((message: string) => void) | null = null;
 
   // 사용자 인터랙션 상태
   private toolMode: ToolMode = 'build';
@@ -239,6 +249,7 @@ export class KaplaEngine {
 
     this.initThreeScene();
     this.initPhysicsWorld();
+    this.initEditor();
     this.bindEvents();
 
     this.initialized = true;
@@ -285,6 +296,12 @@ export class KaplaEngine {
     this.controls.minDistance = 3.5;
     this.controls.maxDistance = 36;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    // 팅커캐드와 같게: 우클릭 드래그 = 시점 회전, 휠 버튼 드래그 = 화면 이동, 휠 = 확대
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.ROTATE,
+    };
 
     // 작업실 기본 조명
     this.hemiLight = new THREE.HemisphereLight('#fffdf8', '#cbb89d', 0.85);
@@ -560,8 +577,57 @@ export class KaplaEngine {
     );
   }
 
+  private initEditor(): void {
+    this.editor = new EditController({
+      container: this.container,
+      dom: this.renderer.domElement,
+      scene: this.scene,
+      camera: this.camera,
+      controls: this.controls,
+      blockGeometry: this.blockGeometry,
+      blockEdges: this.blockEdgesGeometry,
+      blocks: () => this.blocks,
+      toolMode: () => this.toolMode,
+      snapEnabled: () => this.snapEnabled,
+      physicsEnabled: () => this.physicsEnabled,
+      snapshot: () => this.exportBlocks(),
+      commit: (before) => this.pushUndoSnapshot(before),
+      spawn: (data) => this.spawnBlockEntity(data),
+      remove: (block) => this.removeBlockEntity(block as KaplaBlockEntity),
+      repaint: (block, colorId) => {
+        const entity = block as KaplaBlockEntity;
+        entity.colorId = colorId;
+        entity.mesh.material = getBlockMaterial(colorId, entity.variationSeed);
+      },
+      afterEdit: () => {
+        this.revision++;
+        this.applyLayerVisibility();
+        this.world.propagateModifiedBodyPositionsToColliders();
+        this.emitStats(true);
+      },
+      notice: (message) => this.onNotice?.(message),
+      selectionChanged: (info) => this.onSelectionChange?.(info),
+      focus: (center, radius) => {
+        const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+        const dist = THREE.MathUtils.clamp(radius * 3.2, 7, 34);
+        this.cameraLerpTarget = {
+          pos: center.clone().addScaledVector(dir, dist),
+          look: center.clone(),
+        };
+      },
+      hidePlacementPreview: () => {
+        this.ghostMesh.visible = false;
+        this.currentGhost = null;
+        this.hideMagnetGuide();
+      },
+    });
+  }
+
   private bindEvents(): void {
     const dom = this.renderer.domElement;
+    // 블록을 잡을 때는 시점 회전보다 먼저 처리해야 해서 capture 단계에서 받습니다
+    dom.addEventListener('pointerdown', this.handleEditPointerDown, { capture: true });
+    dom.addEventListener('pointercancel', this.handlePointerCancel);
     dom.addEventListener('pointermove', this.handlePointerMove);
     dom.addEventListener('pointerdown', this.handlePointerDown);
     dom.addEventListener('pointerup', this.handlePointerUp);
@@ -575,6 +641,8 @@ export class KaplaEngine {
   private unbindEvents(): void {
     if (this.renderer?.domElement) {
       const dom = this.renderer.domElement;
+      dom.removeEventListener('pointerdown', this.handleEditPointerDown, { capture: true });
+      dom.removeEventListener('pointercancel', this.handlePointerCancel);
       dom.removeEventListener('pointermove', this.handlePointerMove);
       dom.removeEventListener('pointerdown', this.handlePointerDown);
       dom.removeEventListener('pointerup', this.handlePointerUp);
@@ -617,7 +685,16 @@ export class KaplaEngine {
   private handlePointerMove = (e: PointerEvent): void => {
     this.pointerInside = true;
     this.updatePointerNdc(e);
+    if (this.editor.pointerMove(e)) return;
     this.updateHoverAndGhost();
+  };
+
+  private handleEditPointerDown = (e: PointerEvent): void => {
+    this.editor.pointerDown(e);
+  };
+
+  private handlePointerCancel = (): void => {
+    this.editor.cancelDrag();
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
@@ -627,6 +704,7 @@ export class KaplaEngine {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    if (this.editor.pointerUp(e)) return;
     if (e.button !== 0) return;
 
     const dx = e.clientX - this.pointerDownPos.x;
@@ -659,6 +737,7 @@ export class KaplaEngine {
 
   private updateHoverAndGhost(): void {
     if (!this.initialized || this.disposed || !this.pointerInside) return;
+    if (this.editor.isDragging()) return;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
@@ -1092,6 +1171,7 @@ export class KaplaEngine {
     const entity: KaplaBlockEntity = {
       id: data.id,
       colorId: data.colorId,
+      groupId: data.groupId,
       variationSeed,
       mesh,
       body,
@@ -1126,12 +1206,13 @@ export class KaplaEngine {
         qz: Number(r.z.toFixed(5)),
         qw: Number(r.w.toFixed(5)),
         colorId: b.colorId,
+        ...(b.groupId ? { groupId: b.groupId } : {}),
       };
     });
   }
 
-  private pushUndoSnapshot(): void {
-    const snap = this.exportBlocks();
+  private pushUndoSnapshot(snap: SerializedBlock[] = this.exportBlocks()): void {
+    this.redoStack = [];
     this.undoStack.push(snap);
     if (this.undoStack.length > MAX_UNDO_HISTORY) {
       this.undoStack.shift();
@@ -1159,6 +1240,7 @@ export class KaplaEngine {
   }
 
   private clearEntitiesOnly(): void {
+    this.editor.clearSelection();
     for (const block of this.blocks) {
       this.scene.remove(block.mesh);
       this.world.removeRigidBody(block.body);
@@ -1683,16 +1765,50 @@ export class KaplaEngine {
   }
 
   public undo(): void {
-    if (!this.initialized || this.undoStack.length === 0) return;
+    this.stepHistory(this.undoStack, this.redoStack);
+  }
+
+  public redo(): void {
+    this.stepHistory(this.redoStack, this.undoStack);
+  }
+
+  private stepHistory(from: SerializedBlock[][], to: SerializedBlock[][]): void {
+    if (!this.initialized || from.length === 0) return;
+    this.editor.cancelDrag();
     this.cancelBlueprint();
-    const prev = this.undoStack.pop()!;
+    const selected = this.editor.selectedIds();
+    to.push(this.exportBlocks());
     this.quakeRemainingSec = 0;
     this.resetFloorPosition();
-    this.loadBlocksInternal(prev, false);
+    this.revision++;
+    this.loadBlocksInternal(from.pop()!, false);
+    this.editor.setSelection(selected);
+  }
+
+  // ==================== 팅커캐드식 편집 ====================
+
+  public setEditListeners(
+    onSelection: (info: SelectionInfo) => void,
+    onNotice: (message: string) => void,
+  ): void {
+    this.onSelectionChange = onSelection;
+    this.onNotice = onNotice;
+  }
+
+  /** 편집 단축키를 처리했으면 true */
+  public handleEditKey(e: KeyboardEvent): boolean {
+    return this.initialized ? this.editor.keyDown(e) : false;
+  }
+
+  public get edit(): EditController | null {
+    return this.initialized ? this.editor : null;
   }
 
   public setToolMode(mode: ToolMode): void {
     this.toolMode = mode;
+    if (this.initialized && mode !== 'build' && mode !== 'select') {
+      this.editor.clearSelection();
+    }
     this.updateHoverAndGhost();
   }
 
@@ -1801,6 +1917,7 @@ export class KaplaEngine {
     if (this.blocks.length > 0) {
       this.pushUndoSnapshot();
     }
+    this.editor.clearSelection();
     if (!this.physicsEnabled) {
       this.physicsEnabled = true;
     }
@@ -1892,6 +2009,7 @@ export class KaplaEngine {
     }
 
     this.updateCenterOfMassVisual();
+    this.editor.refresh();
     if (now - this.lastStatsEmitTime > 150) {
       this.emitStats(false);
       this.lastStatsEmitTime = now;
@@ -2038,6 +2156,8 @@ export class KaplaEngine {
         avgSpeed: 0,
         centerOfMass: null,
         canUndo: this.undoStack.length > 0,
+        canRedo: this.redoStack.length > 0,
+        revision: this.revision,
         blueprint,
       };
     }
@@ -2134,6 +2254,8 @@ export class KaplaEngine {
         z: sumZ / count,
       },
       canUndo: this.undoStack.length > 0,
+      canRedo: this.redoStack.length > 0,
+      revision: this.revision,
       blueprint,
     };
   }
@@ -2150,6 +2272,7 @@ export class KaplaEngine {
       this.rafId = null;
     }
     this.unbindEvents();
+    this.editor?.dispose();
 
     if (this.controls) this.controls.dispose();
     if (this.blockGeometry) this.blockGeometry.dispose();
