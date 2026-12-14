@@ -43,6 +43,10 @@ import {
 import { createWorkbenchTexture, getBlockMaterial } from './woodTexture';
 import { getBlockQuaternion, getRotatedHalfHeight } from './presets';
 import { woodSound } from './sound';
+import { computeMagnetSnap, findMagnetBase } from './magnetSnap';
+
+/** 🧲 자석 안내선에 쓰는 선분 최대 개수 (윗면 테두리 4개 + 기준선 2개) */
+const MAGNET_GUIDE_MAX_SEGMENTS = 6;
 
 /**
  * Rapier WASM 모듈을 단 한 번만 초기화하기 위한 싱글톤 Promise입니다.
@@ -196,6 +200,10 @@ export class KaplaEngine {
   private pointerInside = false;
   private pointerDownPos = { x: 0, y: 0 };
   private currentGhost: GhostPlacement | null = null;
+  // 🧲 자석 정렬: 붙었을 때 미리보기 색 · 하늘색 점선 안내선 · 효과음 중복 방지 키
+  private ghostMagnetMat!: THREE.MeshStandardMaterial;
+  private magnetGuide!: THREE.LineSegments;
+  private lastMagnetKey: string | null = null;
   private hoveredBlock: KaplaBlockEntity | null = null;
 
   // 카메라 부드러운 전환 목표
@@ -357,6 +365,40 @@ export class KaplaEngine {
     this.ghostMesh = new THREE.Mesh(this.blockGeometry, this.ghostValidMat);
     this.ghostMesh.visible = false;
     this.scene.add(this.ghostMesh);
+
+    // 🧲 자석에 붙었을 때의 미리보기 색 (더 밝은 초록 + 은은한 발광)
+    this.ghostMagnetMat = new THREE.MeshStandardMaterial({
+      color: '#22c55e',
+      emissive: '#16a34a',
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.68,
+      roughness: 0.5,
+      depthWrite: false,
+    });
+
+    // 🧲 하늘색 점선 안내선 (선분 6개를 미리 만들어 두고 위치만 바꿔 씁니다)
+    const guideGeometry = new THREE.BufferGeometry();
+    guideGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(
+        new Float32Array(MAGNET_GUIDE_MAX_SEGMENTS * 2 * 3),
+        3,
+      ),
+    );
+    const guideMaterial = new THREE.LineDashedMaterial({
+      color: '#38bdf8',
+      dashSize: 0.12,
+      gapSize: 0.07,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.95,
+    });
+    this.magnetGuide = new THREE.LineSegments(guideGeometry, guideMaterial);
+    this.magnetGuide.visible = false;
+    this.magnetGuide.renderOrder = 10;
+    this.magnetGuide.frustumCulled = false;
+    this.scene.add(this.magnetGuide);
 
     // 호버 아웃라인
     this.hoverOutlineMat = new THREE.LineBasicMaterial({ color: '#ff6a00' });
@@ -609,6 +651,7 @@ export class KaplaEngine {
   private handlePointerLeave = (): void => {
     this.pointerInside = false;
     this.ghostMesh.visible = false;
+    this.hideMagnetGuide();
     this.hoverOutline.visible = false;
     this.currentGhost = null;
     this.hoveredBlock = null;
@@ -628,6 +671,7 @@ export class KaplaEngine {
 
     this.ghostMesh.visible = false;
     this.currentGhost = null;
+    this.hideMagnetGuide();
 
     if (this.toolMode === 'push' || this.toolMode === 'remove') {
       const visibleMeshes = this.blocks
@@ -657,6 +701,9 @@ export class KaplaEngine {
    * 레이캐스트 히트 표면 또는 청사진 슬롯에 맞춰 고스트(미리보기) 위치를 계산합니다.
    */
   private computeGhostPlacement(): void {
+    // 매번 새로 계산하므로 일단 안내선은 숨기고 시작합니다 (자석이 붙으면 다시 켜짐)
+    this.hideMagnetGuide();
+
     const visibleBlockMeshes = this.blocks
       .filter((b) => b.mesh.visible)
       .map((b) => b.mesh);
@@ -746,6 +793,69 @@ export class KaplaEngine {
     const pos = hit.point.clone();
     const useSnap = this.snapEnabled && !this.shiftPressed;
 
+    // 🧲 3. 윗면(바닥·블록 윗면)을 가리키고 있다면 → 아래 블록 기준 자석 정렬을 먼저 시도
+    //    (井자처럼 두 받침 사이 빈 곳을 가리켜도 받침 블록을 찾아 줍니다)
+    const magnetBase =
+      useSnap && worldNormal.y > 0.55 && visibleBlockMeshes.length > 0
+        ? findMagnetBase(
+            this.raycaster.ray.origin,
+            this.raycaster.ray.direction,
+            this.blocks
+              .filter((b) => b.mesh.visible)
+              .map((b) => ({
+                position: b.mesh.position,
+                quaternion: b.mesh.quaternion,
+              })),
+            quat,
+          )
+        : null;
+    const baseBlock = magnetBase
+      ? this.blocks.filter((b) => b.mesh.visible)[magnetBase.index]
+      : null;
+    if (magnetBase && baseBlock) {
+      const magnet = computeMagnetSnap({
+        belowPos: baseBlock.mesh.position,
+        belowQuat: baseBlock.mesh.quaternion,
+        ghostQuat: quat,
+        hitPoint: magnetBase.hitPoint,
+      });
+      if (magnet) {
+        this.world.propagateModifiedBodyPositionsToColliders();
+        const magnetHit = this.world.intersectionWithShape(
+          { x: magnet.position.x, y: magnet.position.y, z: magnet.position.z },
+          {
+            x: magnet.quaternion.x,
+            y: magnet.quaternion.y,
+            z: magnet.quaternion.z,
+            w: magnet.quaternion.w,
+          },
+          this.overlapShape,
+        );
+        const magnetValid = magnetHit === null;
+
+        this.currentGhost = {
+          position: magnet.position,
+          quaternion: magnet.quaternion,
+          valid: magnetValid,
+        };
+        this.ghostMesh.position.copy(magnet.position);
+        this.ghostMesh.quaternion.copy(magnet.quaternion);
+        this.ghostMesh.material = magnetValid
+          ? this.ghostMagnetMat
+          : this.ghostInvalidMat;
+        this.ghostMesh.visible = true;
+        this.showMagnetGuide(magnet.guideSegments);
+
+        // 새 자리에 "착" 붙는 순간에만 딸깍 소리 (같은 자리에선 반복하지 않음)
+        if (magnetValid && magnet.key !== this.lastMagnetKey) {
+          woodSound.playSnapClick();
+        }
+        this.lastMagnetKey = magnet.key;
+        return;
+      }
+    }
+    this.lastMagnetKey = null;
+
     if (worldNormal.y > 0.55) {
       pos.y = hit.point.y + halfHeight + 0.001;
       if (useSnap) {
@@ -784,6 +894,29 @@ export class KaplaEngine {
     this.ghostMesh.quaternion.copy(quat);
     this.ghostMesh.material = valid ? this.ghostValidMat : this.ghostInvalidMat;
     this.ghostMesh.visible = true;
+  }
+
+  /** 🧲 자석 안내선 숨기기 */
+  private hideMagnetGuide(): void {
+    if (this.magnetGuide) this.magnetGuide.visible = false;
+  }
+
+  /** 🧲 자석 안내선 그리기: 선분(두 점 짝) 목록을 미리 만든 선 객체에 채워 넣습니다 */
+  private showMagnetGuide(segments: [THREE.Vector3, THREE.Vector3][]): void {
+    const attr = this.magnetGuide.geometry.getAttribute(
+      'position',
+    ) as THREE.BufferAttribute;
+    for (let i = 0; i < MAGNET_GUIDE_MAX_SEGMENTS; i++) {
+      // 남는 칸은 길이 0짜리 선분으로 만들어 보이지 않게 합니다
+      const seg = segments[i] ?? [segments[0][0], segments[0][0]];
+      attr.setXYZ(i * 2, seg[0].x, seg[0].y, seg[0].z);
+      attr.setXYZ(i * 2 + 1, seg[1].x, seg[1].y, seg[1].z);
+    }
+    attr.needsUpdate = true;
+    this.magnetGuide.geometry.computeBoundingSphere();
+    // 점선 무늬는 선 길이 정보가 있어야 그려집니다
+    this.magnetGuide.computeLineDistances();
+    this.magnetGuide.visible = true;
   }
 
   private placeGhostBlock(): void {
@@ -2024,6 +2157,11 @@ export class KaplaEngine {
     if (this.marbleGeometry) this.marbleGeometry.dispose();
     if (this.marbleMaterial) this.marbleMaterial.dispose();
     if (this.ghostValidMat) this.ghostValidMat.dispose();
+    if (this.ghostMagnetMat) this.ghostMagnetMat.dispose();
+    if (this.magnetGuide) {
+      this.magnetGuide.geometry.dispose();
+      (this.magnetGuide.material as THREE.Material).dispose();
+    }
     if (this.ghostInvalidMat) this.ghostInvalidMat.dispose();
     if (this.hoverOutlineMat) this.hoverOutlineMat.dispose();
     if (this.blueprintMat) this.blueprintMat.dispose();

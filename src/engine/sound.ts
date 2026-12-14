@@ -108,6 +108,30 @@ class WoodSoundSynthesizer {
     osc.stop(now + 0.065);
   }
 
+  /** 🧲 자석 정렬로 "착" 붙을 때 나는 아주 짧은 딸깍 소리 */
+  public playSnapClick(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    // 높은 음에서 아주 빠르게 떨어지는 소리 = 작은 자석이 붙는 느낌
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1400, now);
+    osc.frequency.exponentialRampToValueAtTime(900, now + 0.025);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
   /** 블록을 뺄 때 나는 가벼운 소리 */
   public playRemoveSound(): void {
     this.unlock();

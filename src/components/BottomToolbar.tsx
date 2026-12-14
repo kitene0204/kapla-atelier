@@ -261,7 +261,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleSnap}
-            title="4mm 격자 스냅 ON/OFF (Shift 누른 채 자유 배치)"
+            title="자석 정렬 ON/OFF — 블록 위에 쌓을 때 아래 블록의 중앙·끝·1/3 지점과 방향에 착 붙어요 (Shift 누른 채 자유 배치)"
             className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
               snapEnabled
                 ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -269,7 +269,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
             }`}
           >
             <Magnet className="h-3.5 w-3.5" />
-            스냅 {snapEnabled ? 'ON' : 'OFF'}
+            자석 정렬 {snapEnabled ? 'ON' : 'OFF'}
           </button>
         </div>
       )}

@@ -64,10 +64,14 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, theme, onClose }) =>
               <div><kbd className="rounded border px-1.5 py-0.5">Q</kbd> / <kbd className="rounded border px-1.5 py-0.5">E</kbd> / <kbd className="rounded border px-1.5 py-0.5">R</kbd> : 수평 회전</div>
               <div><kbd className="rounded border px-1.5 py-0.5">T</kbd> / <kbd className="rounded border px-1.5 py-0.5">G</kbd> : 경사 기울기 조절</div>
               <div><kbd className="rounded border px-1.5 py-0.5">B</kbd> : 바로 위 +1층 연속 쌓기</div>
-              <div><kbd className="rounded border px-1.5 py-0.5">Shift</kbd> (누른 채) : 스냅 임시 해제</div>
+              <div><kbd className="rounded border px-1.5 py-0.5">Shift</kbd> (누른 채) : 자석 정렬 잠시 끄기(자유 배치)</div>
               <div><kbd className="rounded border px-1.5 py-0.5">Space</kbd> : 중력 ON / 설계 중(정지)</div>
               <div><kbd className="rounded border px-1.5 py-0.5">Ctrl+Z</kbd> : 직전 상태로 되돌리기</div>
             </div>
+            <p className="mt-2.5 rounded-xl bg-sky-500/10 px-3 py-2 text-xs leading-relaxed text-sky-700 dark:text-sky-300">
+              🧲 <b>자석 정렬</b>: 다른 카프라 윗면에 올리면 아래 블록의 <b>중앙 · 양 끝 · 1/3 지점</b>에 &quot;착&quot; 붙고,
+              방향도 아래 블록과 <b>같은 방향 또는 직각</b>으로 맞춰져요. 붙으면 미리보기가 밝은 초록빛이 되고 하늘색 점선 안내선이 보여요.
+            </p>
           </section>
         </div>
       </div>
